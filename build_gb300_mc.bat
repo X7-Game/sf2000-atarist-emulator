@@ -1,0 +1,108 @@
+@echo off
+setlocal enabledelayedexpansion
+
+REM ========================================
+REM Castaway GB300 Build Script (Multicore Official)
+REM Uses: C:\Temp\gb300_multicore
+REM ========================================
+
+for %%I in (.) do set FOLDER_NAME=%%~nxI
+
+echo ========================================
+echo Building %FOLDER_NAME% - Atari ST Emulator for GB300
+echo Using gb300_multicore
+echo ========================================
+
+set MULTICORE_DIR=C:\Temp\gb300_multicore
+set CASTAWAY_DIR=%~dp0
+set CORE_NAME=%FOLDER_NAME%
+
+REM Convert Windows path to WSL path
+set DRIVE_LETTER=%CASTAWAY_DIR:~0,1%
+for %%a in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do call set DRIVE_LETTER=%%DRIVE_LETTER:%%a=%%a%%
+set CASTAWAY_PATH_TAIL=%CASTAWAY_DIR:~2,-1%
+set CASTAWAY_PATH_TAIL=%CASTAWAY_PATH_TAIL:\=/%
+set WSL_CASTAWAY_PATH=/mnt/%DRIVE_LETTER%%CASTAWAY_PATH_TAIL%
+
+echo WSL Path: %WSL_CASTAWAY_PATH%
+echo Core name: %CORE_NAME%
+
+echo.
+echo [1/5] Cleaning previous build...
+wsl -e bash -c "cd '%WSL_CASTAWAY_PATH%' && find . -name '*.o' -delete 2>/dev/null; find . -name '*.a' -delete 2>/dev/null; true"
+
+echo.
+echo [2/5] Compiling %CORE_NAME% library...
+wsl -e bash -c "cd '%WSL_CASTAWAY_PATH%' && export PATH=/tmp/mips32-mti-elf/2019.09-03-2/bin:$PATH && make -f Makefile.libretro clean platform=sf2000 && make -f Makefile.libretro platform=sf2000 -j4"
+
+if %errorlevel% neq 0 (
+    echo.
+    echo *** COMPILATION FAILED ***
+    pause
+    exit /b 1
+)
+
+if not exist "%CASTAWAY_DIR%castaway_libretro_sf2000.a" (
+    echo.
+    echo *** ERROR: castaway_libretro_sf2000.a not created! ***
+    pause
+    exit /b 1
+)
+
+echo.
+echo [3/5] Setting up GB300 multicore framework...
+wsl -e bash -c "mkdir -p /mnt/c/Temp/gb300_multicore/cores/%CORE_NAME%"
+
+REM Create the core Makefile
+echo TARGET_NAME := castaway> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo.>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo ifeq ($(platform), sf2000)>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo 	TARGET := $(TARGET_NAME)_libretro_$(platform).a>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo 	STATIC_LINKING = 1>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo endif>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo.>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo all:>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo 	@echo "Using pre-built $(TARGET)">> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo 	@test -f $(TARGET) ^|^| (echo "ERROR: $(TARGET) not found!" ^&^& exit 1)>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo.>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo clean:>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo 	@echo "Nothing to clean">> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo.>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+echo .PHONY: all clean>> "%MULTICORE_DIR%\cores\%CORE_NAME%\Makefile"
+
+REM Copy the .a file
+copy /Y "%CASTAWAY_DIR%castaway_libretro_sf2000.a" "%MULTICORE_DIR%\cores\%CORE_NAME%\"
+
+echo.
+echo [4/5] Linking core_87000000 for GB300...
+wsl -e bash -c "cd /mnt/c/Temp/gb300_multicore && rm -f core_87000000 core.elf libretro_core.a 2>/dev/null; export PATH=/tmp/mips32-mti-elf/2019.09-03-2/bin:$PATH && make CORE=cores/%CORE_NAME% CONSOLE=st core_87000000"
+
+if %errorlevel% neq 0 (
+    echo.
+    echo *** LINKING FAILED ***
+    pause
+    exit /b 1
+)
+
+if not exist "%MULTICORE_DIR%\core_87000000" (
+    echo.
+    echo *** ERROR: core_87000000 not created! ***
+    pause
+    exit /b 1
+)
+
+echo.
+echo [5/5] Copying result...
+copy /Y "%MULTICORE_DIR%\core_87000000" "%CASTAWAY_DIR%core_87000000_gb300_mc"
+
+echo.
+echo ========================================
+echo BUILD SUCCESSFUL! (GB300 Multicore Official)
+echo ========================================
+echo.
+echo Output: %CASTAWAY_DIR%core_87000000_gb300_mc
+for %%A in ("%CASTAWAY_DIR%core_87000000_gb300_mc") do echo Size: %%~zA bytes
+echo.
+echo To deploy: copy core_87000000_gb300_mc to SD:\cores\st\ on GB300 (rename to core_87000000)
+echo.
+pause
