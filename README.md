@@ -49,14 +49,7 @@ Four build scripts are provided for different platforms:
 | `build_sf2000_frogui.bat` | SF2000 | FrogUI multicore |
 | `build_gb300_frogui.bat` | GB300 | FrogUI multicore |
 
-Simply run the appropriate .bat file for your target platform.
-
-### Manual Build
-```
-make -f Makefile.libretro clean platform=sf2000
-make -f Makefile.libretro platform=sf2000 -j4
-./build.sh
-```
+Simply addjust paths and run the appropriate .bat file for your target platform.
 
 ## Version History
 
