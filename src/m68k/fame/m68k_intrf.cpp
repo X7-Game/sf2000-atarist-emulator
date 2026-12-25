@@ -170,6 +170,10 @@ void    ExceptionGroup0(
 	if (fame_debug_output)
 		{ fprintf(fame_debug_file,"ExceptionGroup0(%i,0x%X,%i)\n",number,address,rw); DEBUG_FAME_FFLUSH; }
 #endif
+	/* does not come back: the CPU gives the instruction up at once */
+	if (in_fame_core)
+		m68k_access_error(number, address, rw);
+
 	if ((exaddress+1!=address)&&(exaddress+2!=address)&&(exaddress+3!=address)&&(!inexec)){
 		inexec=1;
 		number_exg0_fame=number;
@@ -177,10 +181,7 @@ void    ExceptionGroup0(
 		rw_exg0_fame=rw;
 		pc_exg0_fame=M68KCONTEXT.pc;
 		sr_exg0_fame=M68KCONTEXT.sr;
-		if (!in_fame_core)
-			ExceptionGroup0_execute();
-		else
-			IO_CYCLE=0;
+		ExceptionGroup0_execute();
 	}
 }
 

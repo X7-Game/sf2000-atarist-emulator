@@ -255,7 +255,11 @@ void DoIOWB(uint32 address, uint8 value)
 		return;
 	}
 	
-	//MFP emu
+	//MFP emu: its registers are all there is between here and the ACIA
+	if (address<0x7c00 && (address<0x7a00 || address>0x7a2f)) {
+		ExceptionGroup0(BUSERR, address|0xff8000, 0);
+		return;
+	}
 	if (address<0x7c00) {
 		waitstate+=4;
 		switch(address) {
@@ -499,11 +503,15 @@ uint8 DoIORB(uint32 address)
 	
 	//Bus error?
 	if (address<0xb00) {
-		ExceptionGroup0(BUSERR, address|0xff8000, 0);
+		ExceptionGroup0(BUSERR, address|0xff8000, 1);
 		return VALUE_OPEN;
 	}
 	
-	//MFP emu
+	//MFP emu: its registers are all there is between here and the ACIA
+	if (address<0x7c00 && (address<0x7a00 || address>0x7a2f)) {
+		ExceptionGroup0(BUSERR, address|0xff8000, 1);
+		return VALUE_OPEN;
+	}
 	if (address<0x7c00) {
 		waitstate+=4;
 		switch(address) {
