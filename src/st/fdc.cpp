@@ -23,6 +23,7 @@ static char     sccsid[] = "$Id: fdc.c,v 1.2 2002/06/08 23:31:58 jhoenig Exp $";
 #include "st.h"
 #include "savedisk.h"
 #include "x7disks.h"
+#include "m68k_intrf.h"
 
 #define DISKNULL \
 	"\0\0\0\0\0\0\0\0\0\0" \
@@ -254,7 +255,14 @@ static unsigned char dma_fifo[16];
 static int dma_fill;
 int dma_part;           /* bytes of the 512-byte block that is under way */
 static unsigned char track[8192];
-static uint32_t track_pos, track_len;   /* READ TRACK is at work: pos < len */
+static struct {
+    int step;           /* bytes of track[] in the time of a line; 0: no job */
+    uint32_t pos, len;
+    int drive, side;
+    int status;         /* of the sector in track[] */
+    int turns;          /* lines in which the next sector may still come by */
+    int wait;           /* lines until the sector comes by */
+} job;                  /* a read command at work */
 
 void FDCdmareset(void)
 {
@@ -290,59 +298,117 @@ static void ipf_dma(const unsigned char *p, uint32_t n)
     dma_adrl = address & 0xff;
     dma_adrm = (address >> 8) & 0xff;
     dma_adrh = (address >> 16) & 0xff;
+    dma_sr = dma_scr ? 3 : 1;
 }
 
-static void track_done(void)
+static void job_start(int drive, int side, int step)
 {
-    track_pos = track_len = 0;
+    memset(&job, 0, sizeof(job));
+    job.drive = drive;
+    job.side = side;
+    job.step = step;
+    fdc_status |= 0x01;
+    mfp_gpip |= 0x20;
+}
+
+static void job_done(void)
+{
+    job.step = 0;
     fdc_status &= ~0x01;
     mfp_iprb |= (0x80 & mfp_ierb);
     mfp_gpip &= ~0x20;
 }
 
-/* A track comes in at the disk's own speed, two bytes in the time of a line:
- * a copy protection stops READ TRACK when it has seen enough of it, and has
- * its own code right behind that. */
-void FDCline(void)
+static void next_sector(void)
 {
-    if (track_pos >= track_len)
-        return;
-    ipf_dma(track + track_pos, 2);
-    track_pos += 2;
-    if (track_pos >= track_len)
-        track_done();
+    job.pos = job.len = 0;
+    job.status = !ipf[job.drive] ? X7FDC_NOT_FOUND :
+        x7fdc_read_sector(ipf[job.drive], disk[job.drive].head, job.side,
+                          fdc_track, fdc_sector, track, &job.len);
 }
 
-/* A state that was saved while a track came in: the command ends here */
+/* What a command reads comes in line by line. Programs watch how far the DMA
+ * chip is and stop the command there: READ SECTOR multiple doesn't end by
+ * itself before the disk has turned five times without the next sector, and
+ * a copy protection has its own code right behind the part of READ TRACK that
+ * it wants. So a track comes at the disk's own speed, two bytes in a line;
+ * for sectors it is enough that they don't come all at once. The disk also
+ * has to turn to the sector; that time is left out, so games load faster than
+ * on the machine. But Anarchy has its stack among the CPU's exception vectors
+ * and loads over them, and is done with that only a frame later. */
+void FDCline(void)
+{
+    uint32_t n = job.len - job.pos;
+
+    if (!job.step)
+        return;
+    if (job.wait) {
+        job.wait--;
+        return;
+    }
+    if (n) {
+        if (n > (uint32_t)job.step)
+            n = job.step;
+        ipf_dma(track + job.pos, n);
+        job.pos += n;
+        return;
+    }
+    if (job.turns) {
+        if (--job.turns)
+            return;
+    } else {
+        fdc_status |= job.status;
+        if ((fdc_command & 0xf0) == 0x90 &&
+            !(job.status & (X7FDC_NOT_FOUND | X7FDC_BAD_CRC))) {
+            fdc_sector++;
+            next_sector();
+            if (job.status & X7FDC_NOT_FOUND)
+                job.turns = 5 * 10 * 313;
+            return;
+        }
+    }
+    if (job.status & X7FDC_NOT_FOUND)
+        fdc_status |= X7FDC_NOT_FOUND;
+    job_done();
+}
+
+/* Before a state is saved: it doesn't hold the data that are on the way */
+void FDCfinish(void)
+{
+    while (job.step && !job.turns && dma_scr && fdc_command < 0xa0)
+        FDCline();
+}
+
+/* After a state was loaded: a READ SECTOR multiple has brought what its program
+ * wants and waits to be stopped; any other command ends here. */
 void FDCstop(void)
 {
-    if (fdc_status & 0x01)
-        track_done();
-    track_pos = track_len = 0;
+    job.step = 0;
+    if (!(fdc_status & 0x01))
+        return;
+    if ((fdc_command & 0xf0) == 0x90) {
+        job_start(0, 0, 1);
+        job.status = X7FDC_NOT_FOUND;
+        job.turns = 5 * 10 * 313;
+    } else {
+        job_done();
+    }
 }
 
 /* The read and write commands, with the chip's own answers */
 static void ipf_command(int drv, int side)
 {
-    static unsigned char buf[X7FDC_MAX_SECTOR];
     unsigned char id[6];
-    uint32_t len;
     int st;
 
-    dma_sr = 1;
+    dma_sr = dma_scr ? 3 : 1;
     switch (fdc_command & 0xf0) {
     case 0x80:                  /* READ SECTOR */
     case 0x90:                  /* READ SECTOR multiple */
-        do {
-            st = x7fdc_read_sector(ipf[drv], disk[drv].head, side, fdc_track,
-                                   fdc_sector, buf, &len);
-            fdc_status |= st;
-            ipf_dma(buf, len);
-            if (st & (X7FDC_NOT_FOUND | X7FDC_BAD_CRC))
-                break;
-            if (fdc_command & 0x10)
-                fdc_sector++;
-        } while ((fdc_command & 0x10) && dma_scr);
+        job_start(drv, side, 32);
+        if ((M68KCONTEXT.areg[7] & 0xffffff) < 0x100)
+            job.wait = 313;
+        next_sector();
         break;
     case 0xc0:                  /* READ ADDRESS */
         st = x7fdc_read_address(ipf[drv], disk[drv].head, side, id);
@@ -353,10 +419,9 @@ static void ipf_command(int drv, int side)
         }
         break;
     case 0xe0:                  /* READ TRACK */
-        track_len = x7fdc_read_track(ipf[drv], disk[drv].head, side, track,
-                                     sizeof(track)) & ~1;
-        fdc_status |= 0x01;
-        mfp_gpip |= 0x20;
+        job_start(drv, side, 2);
+        job.len = x7fdc_read_track(ipf[drv], disk[drv].head, side, track,
+                                   sizeof(track));
         break;
     default:                    /* the writes: the disk is protected */
         fdc_status |= 0x40;
@@ -532,7 +597,7 @@ void            FDCCommand(void)
         break;
     }
     fdc_status = 0;             /* clear fdc status */
-    track_pos = track_len = 0;
+    job.step = 0;
     if (fdc_command < 0x80) {   /* TYPE-I fdc commands */
         if (drives >= 0) {      /* drive selected */
             switch (fdc_command & 0xf0) {

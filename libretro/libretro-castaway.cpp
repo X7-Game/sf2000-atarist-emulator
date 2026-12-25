@@ -1983,6 +1983,7 @@ int retro_serialize(void *data, size_t size)
 
     if (!data || size < CASTAWAY_STATE_SIZE)
         return 0;
+    FDCfinish();
 
     /* Header */
     SAVE_VAR(magic);
