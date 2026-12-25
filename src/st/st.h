@@ -201,7 +201,7 @@ extern unsigned char	disk_ejected[2];
 extern unsigned char	disk_changed[2];
 struct Disk {
     FILE       *file;
-    char        name[80];
+    char        name[512];
     int         head;
     int         sides;
     int         tracks;

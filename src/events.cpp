@@ -286,7 +286,7 @@ static void leftSuperThrottle(void)
 
 static void swapDisk(void)
 {
-	char *tmp=(char *)calloc(1,128);
+	char *tmp=(char *)calloc(1,512);
 	strcpy(tmp,dcastaway_image_file);
 	strcpy(dcastaway_image_file,dcastaway_image_file2);
 	strcpy(dcastaway_image_file2,tmp);

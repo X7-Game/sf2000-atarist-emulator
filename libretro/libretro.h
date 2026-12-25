@@ -102,8 +102,8 @@ struct retro_system_info {
    const char *library_name;
    const char *library_version;
    const char *valid_extensions;
-   int need_fullpath;
-   int block_extract;
+   unsigned char need_fullpath;
+   unsigned char block_extract;
 };
 
 struct retro_game_geometry {
