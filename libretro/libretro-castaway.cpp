@@ -757,6 +757,47 @@ static void insert_disk(void)
     FDCInit(0);
 }
 
+/* X7 Game: the player's own TOS is tos.rom or, as other emulators call it,
+ * tos.img in the system folder. The package installs EmuTOS 1.4. */
+#define EMUTOS_ROM "/usr/share/castaway/etos192uk.img"
+static char own_tos[512];
+static int own_tos_runs;
+
+static void find_own_tos(void)
+{
+    strcpy(own_tos, tos_rom_path);
+    if (access(own_tos, R_OK) != 0)
+        strcpy(own_tos + strlen(own_tos) - 3, "img");
+    if (access(own_tos, R_OK) != 0)
+        own_tos[0] = '\0';
+}
+
+/* Sets the file for MemInit() and MemLoadRom(). Without the one that is asked
+ * for it is the other one. */
+static void choose_tos(int own)
+{
+    int emutos = access(EMUTOS_ROM, R_OK) == 0;
+
+    own_tos_runs = own_tos[0] && (own || !emutos);
+    strncpy(rom, own_tos_runs ? own_tos : emutos ? EMUTOS_ROM : tos_rom_path, 79);
+    rom[79] = '\0';
+}
+
+/* EmuTOS starts the program on an .ipf that would only bring up the desktop */
+static int needs_emutos(const char *disk)
+{
+    size_t l = strlen(disk);
+    struct x7fdc *f;
+    int needs = 0;
+
+    if (own_tos[0] && l > 4 && !strcasecmp(disk + l - 4, ".ipf") &&
+        (f = x7fdc_open(disk)) != NULL) {
+        needs = f->start == X7ST_EMUTOS;
+        x7fdc_close(f);
+    }
+    return needs;
+}
+
 /* Shuffle to next disk */
 static void disk_shuffle(void)
 {
@@ -1194,20 +1235,21 @@ int retro_load_game(const struct retro_game_info *game)
     strncpy(disk_path, game->path, sizeof(disk_path) - 1);
     disk_path[sizeof(disk_path) - 1] = '\0';
 
+    /* Which disks there are */
+    if (!is_zip_name(disk_path)) {
+        /* v018: Detect multi-disk set */
+        detect_multidisk(disk_path);
+    } else if (!zip_disks(disk_path)) {
+        static struct retro_message msg = { "No Atari ST disk in this .zip", 300 };
+        environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+        return 0;
+    }
+
     DIAG("retro_load_game() - Setting ROM path");
 
     /* Set TOS ROM path before MemInit (extern char rom[80] from mem.h) */
-    strncpy(rom, tos_rom_path, 79);
-    rom[79] = '\0';
-
-    /* X7 Game: without a tos.rom in the system folder, boot the EmuTOS 1.4
-     * image that the package installs at /usr/share/castaway/etos192uk.img
-     * (a tos.rom that is there is always used as before). */
-    if (access(tos_rom_path, R_OK) != 0 &&
-        access("/usr/share/castaway/etos192uk.img", R_OK) == 0) {
-        strncpy(rom, "/usr/share/castaway/etos192uk.img", 79);
-        rom[79] = '\0';
-    }
+    find_own_tos();
+    choose_tos(!needs_emutos(is_zip_name(disk_path) ? multidisk_paths[0] : disk_path));
 
     DIAG("retro_load_game() - MemInit");
 
@@ -1232,14 +1274,6 @@ int retro_load_game(const struct retro_game_info *game)
     dcastaway_init();
 
     /* Set disk image path for FDC */
-    if (!is_zip_name(disk_path)) {
-        /* v018: Detect multi-disk set */
-        detect_multidisk(disk_path);
-    } else if (!zip_disks(disk_path)) {
-        static struct retro_message msg = { "No Atari ST disk in this .zip", 300 };
-        environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
-        return 0;
-    }
     if (dcastaway_image_file) {
         strcpy(dcastaway_image_file, is_zip_name(disk_path) ? multidisk_paths[0] : disk_path);
         changed_fdc0 = 1;
@@ -1943,7 +1977,8 @@ int retro_serialize(void *data, size_t size)
     size_t pos = 0;
     size_t max_size = size;
     uint32_t magic = SAVESTATE_MAGIC;
-    uint32_t version = SAVESTATE_VERSION;
+    /* X7 Game: and the TOS that the game runs in: 1 EmuTOS, 2 the player's */
+    uint32_t version = SAVESTATE_VERSION | (own_tos_runs + 1) << 16;
     uint32_t ram_size = (uint32_t)MEMSIZE;  /* From config.h */
 
     if (!data || size < CASTAWAY_STATE_SIZE)
@@ -2064,7 +2099,7 @@ int retro_serialize(void *data, size_t size)
         pos += MEMSIZE;
     }
 
-    /* X7 Game: which disk is in drive A and where the drives' heads are */
+    /* X7 Game: which disk is in drive A, and where the drives' heads are */
     uint32_t disk_state[4] = { DISK_STATE_MAGIC, (uint32_t)multidisk_current,
                                (uint32_t)disk[0].head, (uint32_t)disk[1].head };
     SAVE_ARRAY(disk_state, 4);
@@ -2089,10 +2124,23 @@ int retro_unserialize(const void *data, size_t size)
     /* Validate */
     if (magic != SAVESTATE_MAGIC)
         return 0;
-    if (version != SAVESTATE_VERSION)
+    if ((version & 0xffff) != SAVESTATE_VERSION)
         return 0;
     if (ram_size != (uint32_t)MEMSIZE)
         return 0;
+
+    /* X7 Game: the game goes on in the TOS that it was started with. Before
+     * 0011 that was tos.rom, if there was one, and EmuTOS otherwise. Without
+     * its file the running game goes on. */
+    int own = version >> 16 ? version >> 16 == 2 : access(tos_rom_path, R_OK) == 0;
+    if (own != own_tos_runs) {
+        choose_tos(own);
+        if (own != own_tos_runs || MemLoadRom()) {
+            choose_tos(!own);
+            MemLoadRom();
+            return 0;
+        }
+    }
 
     /* 68000 CPU (FAME) */
     LOAD_ARRAY(M68KCONTEXT.dreg, 8);
@@ -2207,8 +2255,7 @@ int retro_unserialize(const void *data, size_t size)
     /* X7 Game: a state from before 0009 ends here. Its game goes on with the
      * disk that is in the drive, and the heads are where the chip has them. */
     uint32_t disk_state[4] = { 0, 0, 0, 0 };
-    if (pos + sizeof(disk_state) <= size)
-        LOAD_ARRAY(disk_state, 4);
+    LOAD_ARRAY(disk_state, 4);
     if (disk_state[0] == DISK_STATE_MAGIC) {
         if (disk_state[1] != (uint32_t)multidisk_current && disk_state[1] < (uint32_t)multidisk_count) {
             unsigned char track = fdc_track, status = fdc_status;

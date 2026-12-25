@@ -25,6 +25,7 @@
 #endif
 
 int MemInit(void);
+int MemLoadRom(void);
 void MemQuit(void);
 void MemClean(void);
 void MemReInit(void);

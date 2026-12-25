@@ -159,6 +159,10 @@ void TOS_FixRom(uint8 *TosAddress)
       TosAddress[0x2e] == 0x53)
 		return;
 
+  /* X7 Game: 50 Hz with the TOS of any country (os_conf, bit 0). The core runs
+   * 50 frames a second, and some games wait until the picture is a European one. */
+  *(Uint16 *)(TosAddress + 28) |= 1;
+
   pPatch = TosPatches;
 
   /* Apply TOS patches: */

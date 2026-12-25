@@ -397,26 +397,13 @@ void MemReInit(void)
 		MemClean();
 }
 
-int MemInit(void)
+/* X7 Game: the part of MemInit() that reads the ROM file into the ROM's place */
+static int read_rom(FILE *roms)
 {
 	int n;
 	uint8 val1,val2;
 	unsigned long len;
-	FILE *roms;
 
-    //Load ROM
-	if (NULL == (roms = fopen (rom, "rb"))) {
-#ifdef  DREAMCAST
-		reinit_sdcard();
-		if (NULL == (roms = fopen (rom_sd, "rb"))) 
-#endif
-		{
-			if (__membase)
-				memset(__membase,0,MEMSIZE);
-			return 1;
-		}
-	}
-	MemQuit();
 	fseek(roms,0,SEEK_END);
 	len=(unsigned long)ftell(roms);
 	fseek(roms,0,SEEK_SET);
@@ -427,8 +414,6 @@ int MemInit(void)
 	else
 		rombase_pos=0;
 
-	if (!__rombase)
-		__rombase = calloc(1,MEMADDRSIZE-ROMBASE2);
 	rombase=(int8*)__rombase;
 	for(n=0;n<(MEMADDRSIZE-ROMBASE2);n+=2)
 	{
@@ -436,11 +421,7 @@ int MemInit(void)
 		rombase[n+1]=0x71;
 	}
 	if (len != fread(rombase+rombase_pos,1,len,roms))
-	{
-		fclose(roms);
 		return 2;
-	}
-	fclose (roms);
 #ifdef BYTES_SWAP
 	for (n=0; n<(MEMADDRSIZE-ROMBASE2); n+=2) {
 		val1 = rombase[n];
@@ -462,6 +443,48 @@ int MemInit(void)
 	}
 
 	TOS_FixRom((uint8 *)(((int8*)__rombase)+rombase_pos));
+	return 0;
+}
+
+/* X7 Game: another TOS (rom) under a running ST, for the game of a save state */
+int MemLoadRom(void)
+{
+	FILE *roms = fopen (rom, "rb");
+	int err;
+
+	if (!roms)
+		return 1;
+	err=read_rom(roms);
+	fclose (roms);
+	WriteB(rombase+0xff8000,memconf);
+	actual_rom_crc=rom_checksum();
+	return err;
+}
+
+int MemInit(void)
+{
+	int err;
+	FILE *roms;
+
+    //Load ROM
+	if (NULL == (roms = fopen (rom, "rb"))) {
+#ifdef  DREAMCAST
+		reinit_sdcard();
+		if (NULL == (roms = fopen (rom_sd, "rb"))) 
+#endif
+		{
+			if (__membase)
+				memset(__membase,0,MEMSIZE);
+			return 1;
+		}
+	}
+	MemQuit();
+	if (!__rombase)
+		__rombase = calloc(1,MEMADDRSIZE-ROMBASE2);
+	err=read_rom(roms);
+	fclose (roms);
+	if (err)
+		return err;
 
 	//Allocate and clear RAM
 	if (!__membase)
