@@ -151,9 +151,12 @@ void TOS_FixRom(uint8 *TosAddress)
   TosCountry = (*((unsigned short *)(TosAddress+28)))>>1;   /* TOS country code */
   TosVersion = (*(Uint16 *)((Uint32)TosAddress+2));
 
-  /* Check for EmuTOS first since we can not patch it */
-  if (((*((unsigned short *)(TosAddress+0x2c)))==0x4554) &&
-	((*((unsigned short *)(TosAddress+0x2d)))==0x5345))
+  /* Check for EmuTOS first since we can not patch it.
+   * The ROM is byte-swapped here ("ETOS" reads as T,E,S,O); compare the
+   * bytes: the old 16-bit read at +0x2d was at an odd address, which
+   * traps on MIPS. */
+  if (TosAddress[0x2c] == 0x54 && TosAddress[0x2d] == 0x45 &&
+      TosAddress[0x2e] == 0x53)
 		return;
 
   pPatch = TosPatches;
