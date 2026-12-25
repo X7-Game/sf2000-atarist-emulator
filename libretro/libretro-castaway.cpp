@@ -1130,6 +1130,14 @@ int retro_load_game(const struct retro_game_info *game)
     if (MemInit()) {
         /* Failed to init memory (probably missing TOS ROM) */
         DIAG("retro_load_game() - MemInit FAILED!");
+        {
+            static struct retro_message msg;
+            static char msg_text[600];
+            snprintf(msg_text, sizeof(msg_text), "Missing or bad TOS ROM: %s", tos_rom_path);
+            msg.msg = msg_text;
+            msg.frames = 300;
+            environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+        }
         return 0;
     }
 
