@@ -313,6 +313,14 @@ void FDCline(void)
         track_done();
 }
 
+/* A state that was saved while a track came in: the command ends here */
+void FDCstop(void)
+{
+    if (fdc_status & 0x01)
+        track_done();
+    track_pos = track_len = 0;
+}
+
 /* The read and write commands, with the chip's own answers */
 static void ipf_command(int drv, int side)
 {

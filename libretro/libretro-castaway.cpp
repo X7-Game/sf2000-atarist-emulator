@@ -745,14 +745,9 @@ static int zip_disks(const char *zip)
     return multidisk_count;
 }
 
-/* Shuffle to next disk */
-static void disk_shuffle(void)
+/* Put the current disk of the set into drive A */
+static void insert_disk(void)
 {
-    if (multidisk_count <= 1) return;
-
-    /* Move to next disk */
-    multidisk_current = (multidisk_current + 1) % multidisk_count;
-
     /* Load the new disk using FDCInit */
     extern struct Disk disk[2];
     extern int FDCInit(int i);
@@ -760,6 +755,16 @@ static void disk_shuffle(void)
     strncpy(disk[0].name, multidisk_paths[multidisk_current], sizeof(disk[0].name) - 1);
     disk[0].name[sizeof(disk[0].name) - 1] = '\0';
     FDCInit(0);
+}
+
+/* Shuffle to next disk */
+static void disk_shuffle(void)
+{
+    if (multidisk_count <= 1) return;
+
+    /* Move to next disk */
+    multidisk_current = (multidisk_current + 1) % multidisk_count;
+    insert_disk();
 }
 
 /* Get filename part of current disk path
@@ -1889,6 +1894,8 @@ extern struct _joystick joystick;
 /* Magic header for save state validation */
 #define SAVESTATE_MAGIC 0x43415354  /* "CAST" */
 #define SAVESTATE_VERSION 1
+#define DISK_STATE_MAGIC 0x4B534944  /* "DISK" */
+extern struct Disk disk[2];
 
 /* Helper macros for buffer I/O */
 #define SAVE_VAR(var) do { \
@@ -2057,6 +2064,11 @@ int retro_serialize(void *data, size_t size)
         pos += MEMSIZE;
     }
 
+    /* X7 Game: which disk is in drive A and where the drives' heads are */
+    uint32_t disk_state[4] = { DISK_STATE_MAGIC, (uint32_t)multidisk_current,
+                               (uint32_t)disk[0].head, (uint32_t)disk[1].head };
+    SAVE_ARRAY(disk_state, 4);
+
     return 1;  /* Success */
 }
 
@@ -2191,6 +2203,27 @@ int retro_unserialize(const void *data, size_t size)
         ptr += MEMSIZE;
         pos += MEMSIZE;
     }
+
+    /* X7 Game: a state from before 0009 ends here. Its game goes on with the
+     * disk that is in the drive, and the heads are where the chip has them. */
+    uint32_t disk_state[4] = { 0, 0, 0, 0 };
+    if (pos + sizeof(disk_state) <= size)
+        LOAD_ARRAY(disk_state, 4);
+    if (disk_state[0] == DISK_STATE_MAGIC) {
+        if (disk_state[1] != (uint32_t)multidisk_current && disk_state[1] < (uint32_t)multidisk_count) {
+            unsigned char track = fdc_track, status = fdc_status;
+
+            multidisk_current = disk_state[1];
+            insert_disk();
+            fdc_track = track;
+            fdc_status = status;
+        }
+        disk[0].head = disk_state[2] < (uint32_t)disk[0].tracks ? disk_state[2] : 0;
+        disk[1].head = disk_state[3] < (uint32_t)disk[1].tracks ? disk_state[3] : 0;
+    } else
+        disk[0].head = disk[1].head = fdc_track < disk[0].tracks ? fdc_track : 0;
+    FDCdmareset();
+    FDCstop();
 
     /* Force video refresh after restore */
     vid_flag = 1;

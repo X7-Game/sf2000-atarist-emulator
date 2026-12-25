@@ -215,6 +215,7 @@ extern void     FDCCommand(void);
 extern int      dma_part;
 extern void     FDCdmareset(void);
 extern void     FDCline(void);
+extern void     FDCstop(void);
 void FDCeject(int num);
 int unzipdisk(unsigned char *RomPath,unsigned char *buf);
 
