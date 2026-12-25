@@ -796,6 +796,30 @@ void dcastaway_init(void)
     XLOG("dcastaway_init DONE");
 }
 
+/* X7 Game: the address the video chip has reached. It counts two bytes every
+ * four cycles while it reads a line (cycles 56 to 376 of 512) and stands still
+ * at the sides, above and below; programs wait for that before they change the
+ * picture. */
+uint32 video_address(void)
+{
+    int line = emu_hbl - 63, pos = 0;
+
+    if (line < 0) {
+        line = 0;
+    } else if (emu_hbl + 1 < emu_max_scanline) {
+        pos = emu_hsync_add - emu_hsync + waitstate +
+              (int)(m68k_get_cycles_counter() - M68KCONTEXT.cycles_counter);
+        pos = (pos * 512 / emu_hsync_add - 56) / 4 * 2;
+        if (pos < 0)
+            pos = 0;
+        else if (pos > 160)
+            pos = 160;
+    } else {
+        line = emu_max_scanline - 64;
+    }
+    return (vid_baseh << 16) + (vid_basem << 8) + line * 160 + pos;
+}
+
 void dcastaway_one_frame(void)
 {
     unsigned long oldpend, newpend;

@@ -157,6 +157,7 @@ extern int checkedsample;
 extern int checkedsound;
 //Video shifter
 extern uint32	vid_adr;
+uint32 video_address(void);
 extern uint8    vid_baseh, vid_basem;
 extern uint8    vid_syncmode, vid_shiftmode;
 extern int16    vid_col[];

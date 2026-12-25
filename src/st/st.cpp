@@ -446,13 +446,6 @@ void DoIOWL(uint32 address, uint32 value)
 	DoIOWW(address+2, value);
 }
 
-static __inline__ void calculate_vid_adr(void)
-{
-	unsigned yet=(vid_cycle[cyclenext-IO_CYCLE]-vid_adr_cycleyet)&(~3);
-	vid_adr+=yet;
-	vid_adr_cycleyet+=yet;
-}
-
 uint8 DoIORB(uint32 address)
 {
 	if (address<IOBASE) {
@@ -471,14 +464,11 @@ uint8 DoIORB(uint32 address)
 		case VID_BASEM&0x7fff:
 			return vid_basem;
 		case VID_ADRH&0x7fff:
-			calculate_vid_adr();
-			return (unsigned char)(vid_adr>>16);
+			return (unsigned char)(video_address()>>16);
 		case VID_ADRM&0x7fff:
-			calculate_vid_adr();
-			return (unsigned char)(vid_adr>>8);
+			return (unsigned char)(video_address()>>8);
 		case VID_ADRL&0x7fff:
-			calculate_vid_adr();
-			return (unsigned char)(vid_adr);
+			return (unsigned char)(video_address());
 		case VID_SYNCMODE&0x7fff:
 			return vid_syncmode;
 		case VID_LINEWIDTH&0x7fff:
