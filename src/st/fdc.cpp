@@ -659,7 +659,7 @@ void            FDCCommand(void)
                 break;
             case 0xa0:          /* WRITE SECTOR */
                 count = dma_scr * 512;
-                if (!discseek (drives, offset, 0)) {
+                if (address + count <= MEMSIZE && !discseek (drives, offset, 0)) {
                     if (count == discwrite ((unsigned char *)buffer, 1, count, drives)) {
                         address += count;
                         dma_adrl = address & 0xff;
@@ -675,7 +675,7 @@ void            FDCCommand(void)
                 break;
             case 0xb0:          /* WRITE SECTOR multiple */
                 count = dma_scr * 512;
-                if (!discseek (drives, offset, 0)) {
+                if (address + count <= MEMSIZE && !discseek (drives, offset, 0)) {
                     if (count == discwrite ((unsigned char *)buffer, 1, count, drives)) {
                         address += count;
                         dma_adrl = address & 0xff;

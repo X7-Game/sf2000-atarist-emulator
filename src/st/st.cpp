@@ -181,6 +181,10 @@ static void update_psg(uint8 value) {
 
 void DoIOWB(uint32 address, uint8 value)
 {
+	if (address<IOBASE) {
+		ExceptionGroup0(BUSERR, address, 0);
+		return;
+	}
 	address&=0x7fff;
 	
 	//Video and dma emu
@@ -451,6 +455,10 @@ static __inline__ void calculate_vid_adr(void)
 
 uint8 DoIORB(uint32 address)
 {
+	if (address<IOBASE) {
+		ExceptionGroup0(BUSERR, address, 1);
+		return VALUE_OPEN;
+	}
 	address&=0x7fff;
 	
     //Video and dma emu
@@ -560,7 +568,7 @@ uint8 DoIORB(uint32 address)
 		case MFP_RSR&0x7fff:
 			return mfp_rsr;
 		case MFP_TSR&0x7fff:
-			return mfp_tsr;
+			return mfp_tsr | 0x80;	/* ready for the next byte */
 		case MFP_UDR&0x7fff:
 			return mfp_udr;
 		}

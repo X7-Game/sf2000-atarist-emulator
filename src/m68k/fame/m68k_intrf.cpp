@@ -239,16 +239,16 @@ static M68K_PROGRAM program[]= {
 #ifndef FAME_SINGLE_MEMORY
 static M68K_DATA read8[] = {
 	{0, MEMSIZE-1, NULL, (void *)membase},
-	{MEMSIZE, (ROMBASE2)-1, (void *)GetMemB, NULL},
-	{ROMBASE2, IOBASE-1, NULL, (void *)rombase},
+	{MEMSIZE, 0xF9FFFF, (void *)GetMemB, NULL},
+	{0xFA0000, 0xFEFFFF, NULL, (void *)rombase},
 	{IOBASE, 0x00FFFFFF, (void *)DoIORB, NULL},
 	{(unsigned)-1,(unsigned)-1,NULL,NULL}
 };
 
 static M68K_DATA read16[] = {
 	{0, MEMSIZE-1, NULL, (void *)membase},
-	{MEMSIZE, (ROMBASE2)-1, (void *)GetMemW, NULL},
-	{ROMBASE2, IOBASE-1, NULL, (void *)rombase},
+	{MEMSIZE, 0xF9FFFF, (void *)GetMemW, NULL},
+	{0xFA0000, 0xFEFFFF, NULL, (void *)rombase},
 	{IOBASE, 0x00FFFFFF, (void *)DoIORW, NULL},
 	{(unsigned)-1,(unsigned)-1,NULL,NULL}
 };
@@ -303,7 +303,7 @@ void initialize_memmap(void)
 	for(i=0;program[i].low_addr != ((unsigned)-1);i++)
 {
 		if (program[i].low_addr >= ROMBASE2)
-			program[i].offset= (((unsigned)rombase)+ROMBASE2)-program[i].low_addr;
+			program[i].offset= (unsigned)rombase;
 		else
 			program[i].offset= ((unsigned)membase) - (i*MEMSIZE);
 }

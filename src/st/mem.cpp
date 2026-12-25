@@ -52,11 +52,25 @@ extern uint32 psg[26];
 #define sampos psg[24]
 
 
+/* X7 Game: an ST raises a bus error where nothing answers: above the 4 MB its
+ * RAM can have there are only the ROMs, which cannot be written, the cartridge
+ * port and the I/O area. Disks for two computers tell them apart that way. */
+static int nothing_there(unsigned long address, int write)
+{
+	if (address<0x400000 || address>=IOBASE)
+		return 0;
+	return write || address<ROMBASE2 || address>=0xff0000 ||
+		(address<0xfa0000 && (rombase_pos || address>=ROMBASE2+ROMSIZE2));
+}
+
 char GetMemB(unsigned long address)
 {
 	address &= MEMADDRMASK;
 	if (address<MEMSIZE)
 		return ReadB(address + membase);
+	else
+	if (nothing_there(address, 0))
+		ExceptionGroup0(BUSERR, address, 1);
 	else
 	if (address<ROMBASE2)
 		return -1;
@@ -84,6 +98,9 @@ short GetMemW(unsigned long address)
 	if (address<MEMSIZE)
 		return ReadW(address + membase);
 	else
+	if (nothing_there(address, 0))
+		ExceptionGroup0(BUSERR, address, 1);
+	else
 	if (address<ROMBASE2)
 		return -1;
 	else
@@ -109,6 +126,9 @@ long GetMemL(unsigned long address)
 #endif
 	if (address<MEMSIZE)
 		return ReadL(address + membase);
+	else
+	if (nothing_there(address, 0))
+		ExceptionGroup0(BUSERR, address, 1);
 	else
 	if (address<ROMBASE2)
 		return -1;
@@ -137,6 +157,8 @@ void SetMemB (unsigned long address, unsigned char value) {
 		DoIOWB(address, value);
 		return;
 	}
+	if (nothing_there(address, 1))
+		ExceptionGroup0(BUSERR, address, 0);
 	//Unmapped
 	ON_UNMAPPED(address, value);
 }
@@ -171,6 +193,8 @@ void SetMemW(unsigned long address, unsigned short value)
 		DoIOWW(address, value);
 		return;
 	}
+	if (nothing_there(address, 1))
+		ExceptionGroup0(BUSERR, address, 0);
 	//Unmapped
 	ON_UNMAPPED(address, value);
 }
@@ -206,6 +230,8 @@ void SetMemL(unsigned long address, unsigned long value)
 		DoIOWL(address, value);
 		return;
 	}
+	if (nothing_there(address, 1))
+		ExceptionGroup0(BUSERR, address, 0);
 	//Unmapped
 	ON_UNMAPPED(address, value);
 }
@@ -415,10 +441,14 @@ static int read_rom(FILE *roms)
 		rombase_pos=0;
 
 	rombase=(int8*)__rombase;
+	/* X7 Game: ILLEGAL where nothing is, and an empty cartridge port; a
+	 * lost program ran through the NOPs that stood here and out of this
+	 * memory */
 	for(n=0;n<(MEMADDRSIZE-ROMBASE2);n+=2)
 	{
-		rombase[n]=0x4e;
-		rombase[n+1]=0x71;
+		int port=n>=0xfa0000-ROMBASE2 && n<ROMBASE-ROMBASE2;
+		rombase[n]=port ? 0xff : 0x4a;
+		rombase[n+1]=port ? 0xff : 0xfc;
 	}
 	if (len != fread(rombase+rombase_pos,1,len,roms))
 		return 2;
@@ -488,7 +518,9 @@ int MemInit(void)
 
 	//Allocate and clear RAM
 	if (!__membase)
-		__membase = (int8*)calloc(1,MEMSIZE+0x10);
+		__membase = (int8*)calloc(1,MEMSIZE+0x2000);
+	for (int n=0; n<0x2000; n+=2)
+		WriteW((int8*)__membase+MEMSIZE+n,0x4afc);
 	MemClean();
 	actual_rom_crc=rom_checksum();
 	initialize_memmap();
