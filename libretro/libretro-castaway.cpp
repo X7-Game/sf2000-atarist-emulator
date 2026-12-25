@@ -1053,7 +1053,7 @@ void retro_get_system_info(struct retro_system_info *info)
     memset(info, 0, sizeof(*info));
     info->library_name     = "castaway";
     info->library_version  = CASTAWAY_VERSION;
-    info->valid_extensions = "st|msa|zip";
+    info->valid_extensions = "st|msa|ipf|zip";
     info->need_fullpath    = 1;  /* We need the disk image path */
     info->block_extract    = 0;
 }

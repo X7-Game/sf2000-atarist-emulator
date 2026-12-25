@@ -22,6 +22,7 @@ static char     sccsid[] = "$Id: fdc.c,v 1.2 2002/06/08 23:31:58 jhoenig Exp $";
 #endif
 #include "st.h"
 #include "savedisk.h"
+#include "x7disks.h"
 
 #define DISKNULL \
 	"\0\0\0\0\0\0\0\0\0\0" \
@@ -245,29 +246,172 @@ int MSA_UnCompress(unsigned char *pBuffer)
 char *dcastaway_image_file=(char *)&disk[0].name[0];
 char *dcastaway_image_file2=(char *)&disk[1].name[0];
 
+/* X7 Game: a drive with an .ipf in it. FDCCommand() reads the sectors as they
+ * are on the disk, so a copy protection finds what it looks for; there is no
+ * image in disc[]. */
+static struct x7fdc *ipf[2];
+static unsigned char dma_fifo[16];
+static int dma_fill;
+int dma_part;           /* bytes of the 512-byte block that is under way */
+static unsigned char track[8192];
+static uint32_t track_pos, track_len;   /* READ TRACK is at work: pos < len */
+
+void FDCdmareset(void)
+{
+    dma_fill = dma_part = 0;
+}
+
+/* The DMA chip writes 16 bytes at a time into memory, until its count of
+ * 512-byte blocks is used up. After that it takes nothing more. */
+static void ipf_dma(const unsigned char *p, uint32_t n)
+{
+    long address = (dma_adrh << 16) + (dma_adrm << 8) + dma_adrl;
+    int i;
+
+    while (n-- && dma_scr) {
+        dma_fifo[dma_fill++] = *p++;
+        if (dma_fill < 16)
+            continue;
+        dma_fill = 0;
+        if (address + 16 <= MEMSIZE)
+            for (i = 0; i < 16; i++)
+#ifdef BYTES_SWAP
+                membase[address + (i ^ 1)] = dma_fifo[i];
+#else
+                membase[address + i] = dma_fifo[i];
+#endif
+        address += 16;
+        dma_part += 16;
+        if (dma_part >= 512) {
+            dma_part = 0;
+            dma_scr--;
+        }
+    }
+    dma_adrl = address & 0xff;
+    dma_adrm = (address >> 8) & 0xff;
+    dma_adrh = (address >> 16) & 0xff;
+}
+
+static void track_done(void)
+{
+    track_pos = track_len = 0;
+    fdc_status &= ~0x01;
+    mfp_iprb |= (0x80 & mfp_ierb);
+    mfp_gpip &= ~0x20;
+}
+
+/* A track comes in at the disk's own speed, two bytes in the time of a line:
+ * a copy protection stops READ TRACK when it has seen enough of it, and has
+ * its own code right behind that. */
+void FDCline(void)
+{
+    if (track_pos >= track_len)
+        return;
+    ipf_dma(track + track_pos, 2);
+    track_pos += 2;
+    if (track_pos >= track_len)
+        track_done();
+}
+
+/* The read and write commands, with the chip's own answers */
+static void ipf_command(int drv, int side)
+{
+    static unsigned char buf[X7FDC_MAX_SECTOR];
+    unsigned char id[6];
+    uint32_t len;
+    int st;
+
+    dma_sr = 1;
+    switch (fdc_command & 0xf0) {
+    case 0x80:                  /* READ SECTOR */
+    case 0x90:                  /* READ SECTOR multiple */
+        do {
+            st = x7fdc_read_sector(ipf[drv], disk[drv].head, side, fdc_track,
+                                   fdc_sector, buf, &len);
+            fdc_status |= st;
+            ipf_dma(buf, len);
+            if (st & (X7FDC_NOT_FOUND | X7FDC_BAD_CRC))
+                break;
+            if (fdc_command & 0x10)
+                fdc_sector++;
+        } while ((fdc_command & 0x10) && dma_scr);
+        break;
+    case 0xc0:                  /* READ ADDRESS */
+        st = x7fdc_read_address(ipf[drv], disk[drv].head, side, id);
+        fdc_status |= st;
+        if (!(st & X7FDC_NOT_FOUND)) {
+            ipf_dma(id, 6);
+            fdc_sector = id[0];
+        }
+        break;
+    case 0xe0:                  /* READ TRACK */
+        track_len = x7fdc_read_track(ipf[drv], disk[drv].head, side, track,
+                                     sizeof(track)) & ~1;
+        fdc_status |= 0x01;
+        mfp_gpip |= 0x20;
+        break;
+    default:                    /* the writes: the disk is protected */
+        fdc_status |= 0x40;
+        break;
+    }
+    readdsk |= drv + 1;
+}
+
+static int is_ipf_name(const char *name)
+{
+    size_t l = strlen(name);
+
+    return l > 4 && !strcasecmp(name + l - 4, ".ipf");
+}
+
 int FDCInit(int i)
 {
     unsigned char  *buf;
     memset((void *)&disc[i][0],0,MAX_DISC_SIZE);
-    int             len,len2,calcsides,calcsectors,calctracks,badbootsector;
+    int             len,len2,calcsides,calcsectors,calctracks,badbootsector = 0;
 	discpos[i]=0;
 
+	x7fdc_close(ipf[i]);
+	ipf[i] = NULL;
+	if (is_ipf_name(disk[i].name)) {
+		ipf[i] = x7fdc_open(disk[i].name);
+		disk[i].file = NULL;
+		disk[i].head = 0;
+		disk[i].sides = 2;
+		disk[i].tracks = 90;
+		disk[i].sectors = 11;
+		disk[i].secsize = 512;
+		disk[i].disksize = 0;
+		disk_ejected[i] = !ipf[i];
+		disk_changed[i] = 1;
+		fdc_status |= 0x40;
+		fdc_track = 0;
+		/* the changes of a disk before this one are not this one's */
+		dcastaway_disc_initsave(i);
+		return 0;
+	}
 	if (NULL != (disk[i].file = fopen (disk[i].name, "rb"))) {
 		buf=&disc[i][0];
-		
-//		if(!strcasecmp(&disk[i].name[strlen(disk[i].name) - 4],".zip")){
-			fclose(disk[i].file);
-			len=unzipdisk((unsigned char*)disk[i].name,buf);
-			if (len<=0)
-			{
-				disk[i].file=fopen (disk[i].name, "rb");
-//		}else {
+		fclose(disk[i].file);
+		len=unzipdisk((unsigned char*)disk[i].name,buf);
+		if (len<=0)
+		{
+			disk[i].file=fopen (disk[i].name, "rb");
 			fseek(disk[i].file,0,SEEK_END);
 			len=ftell(disk[i].file);
-			disk[i].disksize = len;
+			if (len > MAX_DISC_SIZE)
+				len = 0;	/* not a disk */
 			fseek(disk[i].file,0,SEEK_SET);
-			fread(buf,1,len,disk[i].file);
+			if (len > 0 && fread(buf,1,len,disk[i].file) != (size_t)len)
+				len = 0;
 			fclose(disk[i].file);
+		}
+		disk[i].file = NULL;
+		disk[i].disksize = len;
+		if (len <= 0) {
+			disk_ejected[i] = 1;
+			dcastaway_disc_initsave(i);
+			return 0;
 		}
 		len2=MSA_UnCompress(buf);
 		if (len2) len=len2;
@@ -323,6 +467,8 @@ void FDCchange(int i){
 
 void FDCeject(int num){
 	int i;
+	x7fdc_close(ipf[num]);
+	ipf[num] = NULL;
 	for (i=0;i<1050*1024;i++) disc[num][i]=0;
 	disk[num].file = NULL;
 	sprintf(disk[num].name,"disk%01d",num);
@@ -378,6 +524,7 @@ void            FDCCommand(void)
         break;
     }
     fdc_status = 0;             /* clear fdc status */
+    track_pos = track_len = 0;
     if (fdc_command < 0x80) {   /* TYPE-I fdc commands */
         if (drives >= 0) {      /* drive selected */
             switch (fdc_command & 0xf0) {
@@ -412,6 +559,11 @@ void            FDCCommand(void)
                 fdcdir = -1;
                 break;
             }
+            /* the drive's own stops */
+            if (disk[drives].head < 0)
+                disk[drives].head = 0;
+            if (disk[drives].head > 89)
+                disk[drives].head = 89;
             if (disk[drives].head == 0) {
                 fdc_status |= 0x4;
             }
@@ -431,7 +583,9 @@ void            FDCCommand(void)
             fdc_int = 0;
         }
     } else {                    /* OTHERS */
-        if (drives >= 0) {      /* drive selected */
+        if (drives >= 0 && ipf[drives]) {
+            ipf_command(drives, sides);
+        } else if (drives >= 0) {      /* drive selected */
             /* offset within floppy-file */
             offset = disk[drives].secsize *
                 (((disk[drives].sectors * disk[drives].sides * disk[drives].head))

@@ -27,7 +27,7 @@ else
     CC = gcc
     CXX = g++
     CFLAGS += -fPIC
-    LDFLAGS = -shared -lm
+    LDFLAGS = -shared -lm -lz
 endif
 
 all: $(TARGET)
@@ -36,7 +36,7 @@ all: $(TARGET)
 FAME_CORE = 1
 
 # Include paths
-CFLAGS += -Isrc -Isrc/m68k -Isrc/st -Isrc/menu -Isrc/vkbd -Isrc/unzip -Isrc/sound
+CFLAGS += -I. -Isrc -Isrc/m68k -Isrc/st -Isrc/menu -Isrc/vkbd -Isrc/unzip -Isrc/sound
 CFLAGS += -Ilibretro
 
 # Use SDL compatibility layer instead of real SDL
@@ -87,7 +87,11 @@ OBJS = \
 	src/st/blitter.o \
 	src/st/fdc.o \
 	src/st/tos.o \
-	src/sound/sound.o
+	src/sound/sound.o \
+	x7disks.o
+
+x7disks.o: x7disks.c x7disks.h
+	$(CC) -O2 -fPIC -c $< -o $@
 
 # Libretro wrapper (replaces main.cpp and SDL platform code)
 # Note: .cpp file to properly link with C++ emulator code

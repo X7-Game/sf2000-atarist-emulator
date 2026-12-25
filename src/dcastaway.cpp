@@ -892,6 +892,7 @@ void dcastaway_one_frame(void)
         emu_hsync -= emu_cycleco;
 
         if (emu_hsync <= 0) {
+            FDCline();
             emu_hbl++;
             emu_hsync += emu_hsync_add;
 

@@ -396,11 +396,16 @@ void DoIOWW(uint32 address, uint16 value)
 	else
         switch (address) {
         case DMA_MODE:
+            if ((dma_mode ^ value) & 0x100)
+                FDCdmareset();
             dma_mode = value;
             break;
         case DMA_CAR:
 	    waitstate+=4;
-            if (dma_mode & 0x10) dma_scr = value;
+            if (dma_mode & 0x10) {
+                dma_scr = value;
+                dma_part = 0;
+            }
 			else if (dma_mode & 0x8) dma_car = value;
 			else {
 				switch (dma_mode & 0x6) {

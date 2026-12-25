@@ -212,6 +212,9 @@ struct Disk {
 extern struct Disk disk[2];
 extern int      FDCInit(int i);
 extern void     FDCCommand(void);
+extern int      dma_part;
+extern void     FDCdmareset(void);
+extern void     FDCline(void);
 void FDCeject(int num);
 int unzipdisk(unsigned char *RomPath,unsigned char *buf);
 
