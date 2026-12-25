@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <unistd.h>
 
 /* Include Castaway headers for proper declarations */
 #include "config.h"
@@ -1123,6 +1124,15 @@ int retro_load_game(const struct retro_game_info *game)
     /* Set TOS ROM path before MemInit (extern char rom[80] from mem.h) */
     strncpy(rom, tos_rom_path, 79);
     rom[79] = '\0';
+
+    /* X7 Game: without a tos.rom in the system folder, boot the EmuTOS 1.4
+     * image that the package installs at /usr/share/castaway/etos192uk.img
+     * (a tos.rom that is there is always used as before). */
+    if (access(tos_rom_path, R_OK) != 0 &&
+        access("/usr/share/castaway/etos192uk.img", R_OK) == 0) {
+        strncpy(rom, "/usr/share/castaway/etos192uk.img", 79);
+        rom[79] = '\0';
+    }
 
     DIAG("retro_load_game() - MemInit");
 
