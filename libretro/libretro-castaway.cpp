@@ -128,8 +128,8 @@ static int sf2000_player2_enabled = 0;  /* 0=disabled, 1=enabled */
 /* -1=Auto, 0=Off, 1-5=skip N frames */
 static int sf2000_frameskip = 0;  /* Default: no frameskip */
 
-/* v023: FPS counter (ON by default, like QPSX) */
-static int fps_show = 1;        /* 1=show FPS, 0=hide */
+/* v023: FPS counter (OFF by default) */
+static int fps_show = 0;        /* 1=show FPS, 0=hide */
 static int fps_current = 0;     /* Current FPS value */
 static int fps_frame_count = 0; /* Frame counter for FPS calc */
 static int fps_last_frame = 0;  /* libretro_frame_count at last FPS update */
@@ -1175,7 +1175,7 @@ int retro_load_game(const struct retro_game_info *game)
         sf2000_frameskip = 0;  /* OFF by default */
         sf2000_input_mode = 0;  /* Joystick by default */
         sf2000_player2_enabled = 0;  /* Off by default */
-        fps_show = 1;  /* v023: FPS ON by default */
+        fps_show = 0;  /* v023: FPS OFF by default */
         apply_frameskip();
         DIAG("retro_load_game() - using default config");
     }
