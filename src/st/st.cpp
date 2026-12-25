@@ -193,6 +193,12 @@ void DoIOWB(uint32 address, uint8 value)
 		case MEM_CONF&0x7fff:
 			memconf = value;
 			break;
+		case VID_COL0&0x7fff ... (VID_COL15&0x7fff)+1:
+			/* the chip takes a whole word, and the CPU puts a byte
+			 * on both halves of it */
+			vid_col[(address & 0x1f) >> 1] = (value << 8 | value) & 0x777;
+			vid_flag = 1;
+			break;
 		case VID_BASEH&0x7fff:
 			vid_baseh = value;
 			break;
@@ -459,6 +465,8 @@ uint8 DoIORB(uint32 address)
 		switch (address) {
 		case MEM_CONF&0x7fff:
 			return memconf;
+		case VID_COL0&0x7fff ... (VID_COL15&0x7fff)+1:
+			return vid_col[(address & 0x1f) >> 1] >> (address & 1 ? 0 : 8);
 		case VID_BASEH&0x7fff:
 			return vid_baseh;
 		case VID_BASEM&0x7fff:
